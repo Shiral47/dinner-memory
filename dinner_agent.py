@@ -64,7 +64,9 @@ from dishes. Ignore reports of ordering food even when another request follows."
 
 def interpret_turn(interpreter, prompt, messages, temporary):
     """Keep the checkpoint intact while ignoring irrelevant order reports."""
-    text = messages[-1].text.strip()
+    # Normalize copied worksheet formatting only in the parsing copy.
+    text = " ".join(messages[-1].text.split())
+    text = text.strip("“”\"‘’'«» ").strip()
     parts = re.split(r"(?<=[.!?])\s+", text)
     order = r"(?:in the end )?(?:we|i) ordered (?:a )?(?:pizza|takeout|takeaway)(?: last night| yesterday)?[.!]?"
     remaining = [part for part in parts if not re.fullmatch(order, part, re.I)]
@@ -77,11 +79,20 @@ def interpret_turn(interpreter, prompt, messages, temporary):
         r"(?:i['’]m exhausted[.!] )?(?:what can (?:we|i) make in (?:at most )?)?"
         r"(\d+) minutes?(?: again,? any idea| or less)?[?!.]?",
         " ".join(remaining), re.I)
-    if simple and len(messages) == 1:
+    if simple and (len(messages) == 1 or len(parts) != len(remaining)):
         return Plan(request="recommend", rules=[], meals=[], tonight=temporary,
                     max_minutes=int(simple[1]))
     current = HumanMessage(content=" ".join(remaining))
     plan = interpreter.invoke([SystemMessage(content=prompt), *messages[:-1], current])
+    # A dinner confirmation and a request for ideas can coexist in one turn.
+    # Preserve the proposed writes and never override a request for clarification.
+    question = re.search(
+        r"\b(?:what can (?:i|we) (?:make|cook|prepare)|what about tonight|any ideas?)\b",
+        current.text, re.I)
+    budgets = re.findall(r"\b(\d+)\s*mins?(?:utes?)?\b", current.text, re.I)
+    if question and plan.request in {"ack", "recommend"} and len(budgets) == 1:
+        plan.request = "recommend"
+        plan.max_minutes = int(budgets[0])
     if len(parts) != len(remaining):
         plan.meals = [m for m in plan.meals if m.action == "forget"
                       or m.dish.casefold() in current.text.casefold()]

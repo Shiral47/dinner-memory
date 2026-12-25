@@ -22,7 +22,8 @@ def test_notebook():
                     meals=meals, tonight=list(tonight))
 
     model.invoke.side_effect = [
-        intent(20, [adam, tom]), intent(10, dish="the tomato pasta"),
+        intent(20, [adam, tom]), intent(dish="the tomato pasta", request="ack"),
+        intent(dish="the tomato pasta", request="ack"),
         intent(20, tonight=["vegan"]), intent(20, dish="the stir-fry"),
         intent(15, [dict(adam, action="remove")]), intent(request="last_week"),
         intent(request="allergies"), intent(request="memory")]
@@ -54,6 +55,24 @@ def test_notebook():
         send.click()
         assert answer in transcript.value, (status.value, transcript.value)
         assert len(store.search((person.value,))) == [2,3,3,3,4,3,3,0][i-1]
+        if i == 2:
+            new.click()
+            message.value = "“We made the tomato pasta last night. I only have 10 minutes today, what can I make"
+            send.click()
+            assert transcript.value.endswith("Cheese Omelette (10 min)</div>")
+            assert store_meals(store) == [{"dish": "Tomato Pasta", "eaten_on": "2027-03-01"}]
+            print("T2 incomplete quote and update-only plan passed")
+        if i == 3:
+            before = {r.key: r.value for r in store.search(("rina",))}
+            original = "“I'm exhausted. In the end we ordered pizza last night. 10 minutes again, any idea?”"
+            for pasted in (original, original.replace("ordered pizza", "ordered\npizza").replace("any idea", "any\nidea")):
+                new.click()
+                for _ in range(2):
+                    message.value = pasted
+                    send.click()
+                    assert transcript.value.endswith("Cheese Omelette (10 min)</div>"), status.value
+                    assert {r.key: r.value for r in store.search(("rina",))} == before
+            print("Quoted T3 and same-thread retries passed")
         threads.add(status.value.split()[-1])
         print(f"T{i} passed")
         if i == 5:
