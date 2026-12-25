@@ -2,7 +2,7 @@
 
 ## Ground rules
 
-Keep the starter’s Colab secret handling, Supabase schema, pool, Store, Saver and helper interfaces. No secrets in files or output. No RAG, embeddings, documents or semantic search. Use one model constant as specified in the README. Keep the catalog out of the system prompt. Compile with both persistence backends and `context_schema=Context`.
+Keep the starter’s Colab secret handling, Supabase schema, pool, Store, Saver and helper interfaces. No secrets in files or output. No RAG, embeddings, documents or semantic search. Use one model constant in dinner_agent.py. Keep the catalog out of the system prompt. Compile with both persistence backends and `context_schema=Context`.
 
 ## Yours to decide — proposed decisions
 
@@ -10,16 +10,13 @@ Keep the starter’s Colab secret handling, Supabase schema, pool, Store, Saver 
 
 The model interprets intent, asks clarifying questions and calls tools. Python injects runtime context and Store privately, validates arguments and enforces constraints. Never expose family, namespace, thread or clock as model-selectable inputs. Perform writes before recommendation reads. A failed write must be reported, never acknowledged as saved.
 
-| Proposed model-facing signature | Description |
+| Tool | Purpose |
 | --- | --- |
-| `set_rule(member: str, kind: str, tag: str)` | Save an explicit ongoing household restriction. |
-| `remove_rule(member: str, kind: str, tag: str)` | Remove an explicitly withdrawn household rule. |
-| `record_meal(dish: str, eaten_on: str)` | Record a confirmed catalog dinner with an ISO date. |
-| `forget_meal(dish: str, eaten_on: str)` | Delete a specific erroneous or unwanted event on request. |
-| `find_recipes(max_minutes: int | None, tonight_tags: list[str], tonight_diets: list[str])` | Return eligible catalog rows after all household, date and temporary filters. Empty inputs never relax stored rules. |
-| `list_memory()` | Optional review of this family’s rules and meals. |
+| apply_changes(plan: Plan) | Validate rules (action, member, kind, tag) and meals (action, dish, when). Write or remove exact family keys. |
+| find_recipes(minutes: int or None, temporary: list[str]) | Apply time, guest, household and seven-day constraints. |
+| review_memory(scope: str) | Return allergies, last_week or memory from the current family. |
 
-Use a graph node to render recommendations directly from eligible rows. Reject invented names and return no match when appropriate. Keep dated guest constraints in conversation state only. Use fresh, family-scoped threads and treat current Store values as authoritative over stale chat.
+The chatbot returns a structured plan. The tools node dispatches operations in order and renders catalog results directly. The model interprets confirmations and temporary scope. Python resolves relative dates and validates keys. No reflection runs.
 
 ## Codex prompt log
 
@@ -27,5 +24,7 @@ Use a graph node to render recommendations directly from eligible rows. Reject i
 
 2. **GitHub connection.** “connect to github”
 3. **Revised setup request, summarized.** Recheck the starter, catalog, Git identity and public remote. Document Adam’s nut allergy, Tom’s mushroom dislike and Tomato Pasta eaten March 1. Retain the review checkpoint before any commit or push.
+
+4. Build the standalone Colab notebook, LangGraph agent, graph drawing, March 1–8 acceptance suite, restart checkpoint and optional review. Explain Python versus model responsibilities and pre-commit checks.
 
 Append future implementation and revision prompts here, excluding secrets.

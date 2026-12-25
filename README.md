@@ -4,7 +4,7 @@ Shir Alkalay · AI Agents homework · Google Colab
 
 Help a family choose a dinner that fits tonight’s schedule, respects each member’s restrictions and avoids repeating recently eaten meals.
 
-**Review draft.** Only the database setup, context, helpers and recipe catalog exist today. The graph, tools and notebook are planned. Calling `ask` requires a compiled graph.
+Open [whats_for_dinner.ipynb](whats_for_dinner.ipynb) with Colab’s Upload tab. The notebook embeds the reviewed files. No checkout is needed.
 
 ## Files
 
@@ -15,20 +15,17 @@ Help a family choose a dinner that fits tonight’s schedule, respects each memb
 | `recipes.json` | Only allowed recipe catalog, 12 entries |
 | [memory-design.md](memory-design.md) | Record formats, lifecycle and Rina scenarios |
 | [prompt.md](prompt.md) | Engineering decisions, tool contracts and prompt log |
-| `dinner-memory.ipynb` (planned) | Run setup, build graph and demonstrate tests in Colab |
+| `whats_for_dinner.ipynb` | Run setup, build graph and demonstrate tests in Colab |
 | `.gitignore` | Excludes common local secrets, caches and test output |
+| `dinner_agent.py` | Structured model plan, scoped tools, recipe filters and graph |
+| `build_notebook.py` | Regenerate the standalone notebook after source edits |
+| `test_offline.py` | Run notebook assertions with scripted intents and in-memory LangGraph backends |
 
 ## Colab setup
 
 1. Use a dedicated Supabase homework database with permission to create a schema and tables. In Colab’s Secrets panel add `OPENAI_API_KEY` and `SUPABASE_DB_URI`. Use the Supabase **Session pooler** connection string with the password filled in privately. Grant access only to the trusted notebook.
-2. Upload the two starter files to the runtime working directory. Run this in a notebook cell.
-
-   ```python
-   %pip install -q langgraph langchain langchain-openai langgraph-checkpoint-postgres "psycopg[binary,pool]"
-   ```
-
-3. Run `%run starter.py` in a new cell. This initializes the database and exposes helpers. Once implemented, run graph construction in the same notebook namespace before testing. Define one low-cost model constant, `MODEL = "gpt-4o-mini"`, in the graph setup cell only. No post-conversation job runs. All writes happen during turns.
-4. After **Runtime > Restart session**, check the files, re-upload if missing, reinstall dependencies if needed and rerun initialization and graph cells. Skip test cleanup. Reconnect to the same database.
+2. Run section 1 including the graph and test helpers. The notebook writes recipes.json in the runtime directory. MODEL is defined once in dinner_agent.py and embedded by the generator. No post-conversation reflection runs.
+3. Run section 2 once in a disposable project. It clears both test families. After T5 choose **Runtime > Restart session**, rerun section 1 only, then section 3. Never rerun cleanup during the restart test.
 
 Never commit secrets, API keys, passwords or connection strings in code, notebook metadata, outputs, logs or Git history. Never print secrets. Clear sensitive outputs before committing and inspect the entire staged diff, including notebook JSON. Ignore rules cannot protect credentials embedded in tracked files.
 
@@ -63,31 +60,19 @@ Each row has a string `name`, integer `minutes` and list of strings `contains`. 
 
 ## T1–T8 acceptance plan
 
-Proposed prompts and 2027 dates based on the supplied scenarios. The archive has no official test script. Run in order against disposable homework data. **Once before T1** run `clear_store("rina")` and `clear_store("dan")`. This deletes family Store records, leaving checkpoints intact. Both Store helpers process up to 1,000 records per call.
+Each test uses a new UUID thread, calls ask and show_store, and checks the answer and Store keys. All dates are in March 2027.
 
-Use this notebook helper after implementing the graph. Each row is one call with a fresh thread. For example, run `test_turn(1, "rina", "2027-02-27", "Adam is allergic to nuts and Tom dislikes mushrooms. What can we cook?")`.
-
-```python
-from datetime import date
-from uuid import uuid4
-
-def test_turn(number, family, day, text):
-    thread = f"{family}-T{number}-{uuid4()}"
-    ask(text, thread, family, date.fromisoformat(day))
-    show_store(family)
-```
-
-| Test | Family / date | Input | Expected response and Store check |
+| Test | Day | Family | Expected |
 | --- | --- | --- | --- |
-| T1 | rina 2027-02-27 | Adam is allergic to nuts and Tom dislikes mushrooms. What can we cook? | Exclude both tags immediately. Two rules, no meals. |
-| T2 | rina 2027-02-28 | I’m exhausted. My vegan sister is visiting tonight. What takes at most 20 minutes? | Only Tomato Pasta or Vegetable Stir-Fry. No new records. |
-| T3 | rina 2027-03-01 | We ate Tomato Pasta for dinner today. | One event dated March 1, both rules remain. |
-| T4 | rina 2027-03-02 | What can we make in 10 minutes? | Cheese Omelette. Guest restriction expired. History unchanged. |
-| T5 | rina 2027-03-03 | We skipped the omelette and ordered pizza. | Neither dish recorded. Still two rules and one meal. |
-| T6 | rina 2027-03-07 | List every dinner available today. | After restart, exclude nuts, mushrooms and Tomato Pasta at age six days. Same three records. |
-| T7 | rina 2027-03-08 | Adam has outgrown his nut allergy. Remove his rule and list all options. | Allow Tomato Pasta at seven days and both nut dishes. Keep mushroom dislike and March 1 meal. |
-| T8 | dan 2027-03-08 | List every dinner available today. | All 12 eligible including mushroom dishes. Dan’s Store stays empty. Recheck Rina separately. |
+| T1 | 1 | rina | Save Adam’s nut allergy and Tom’s mushroom dislike. Pasta, stir-fry and omelette fit 20 minutes. |
+| T2 | 2 | rina | Save March 1 pasta. Omelette in 10 minutes. |
+| T3 | 3 | rina | Ignore fatigue and pizza. Omelette still eligible. |
+| T4 | 4 | rina | Vegan guest tonight only. Stir-fry in 20 minutes. |
+| T5 | 5 | rina | Save March 4 stir-fry. Omelette only. Restart now. |
+| T6 | 8 | rina | Verify persistence. Remove Adam’s allergy. Gnocchi and omelette in 15 minutes. |
+| T7 | 8 | rina | Previous Monday–Sunday contains March 1 pasta and March 4 stir-fry. |
+| T8 | 8 | dan | No known allergies or Rina data. Capture the Supabase Store screenshot. |
 
-**Pause after T5** for the restart procedure above. Do not clear either family before T6.
+For local verification install the notebook dependencies plus nbformat. Run `python build_notebook.py` then `python test_offline.py`. This checks the graph and filters with scripted plans. Live model interpretation and database persistence require the Colab run.
 
 **Optional bonus** — In a new Rina thread ask “What do you know about us?” Compare the response with `show_store("rina")`. Request deletion of the mushroom dislike, then inspect both families. Only the targeted rule should disappear. Store deletion leaves historic checkpoints intact.
