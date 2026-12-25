@@ -6,6 +6,12 @@ Designed before implementation. Updated for the March 2027 tests. The model prop
 
 ## Rina over several evenings
 
+Rina cooks for herself, Tom, Adam (8) and Lily (5). Their names identify rule owners where needed. Ages, family size and tonight’s 10, 15 or 20 minute budget are conversation details. Dan is a neighbor with an independent family namespace. The assistant can suggest dinner but cannot order groceries.
+
+### Implementation revision after T3
+
+The reported Store contained the correct three records, yet a pizza order led to a clarification instead of a ten-minute recommendation. The original plan did not isolate an irrelevant order from a valid request. Python now separates standalone takeout reports before interpreting the turn and routes simple time-only questions directly to the filter. The original message stays in the checkpoint. Neither the key design nor the stored fields change.
+
 Rina says Adam is allergic to nuts and Tom dislikes mushrooms. Adam’s allergy excludes Pad Thai and Pesto Gnocchi. Tom’s dislike excludes Mushroom Risotto and Mushroom Burgers. Both constraints should follow her into a fresh conversation. On March 3 she is exhausted and reports ordering pizza instead of making the suggested omelette. On March 4 her vegan sister visits. Ask for a time limit if needed and apply the guest restriction for this dinner only. A suggestion of Vegetable Stir-Fry leaves history empty. On March 5 she confirms making stir-fry yesterday, so March 4 becomes its dinner date.
 
 On March 2 she confirms they ate Tomato Pasta on March 1. On March 7 it is still excluded. On March 8 it is eligible again. If she later explicitly says Adam has outgrown his nut allergy, remove that restriction while retaining the mushroom dislike and dinner history. Dan starts with his own empty memory.

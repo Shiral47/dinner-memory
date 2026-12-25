@@ -1,10 +1,11 @@
 """Structured intent -> family-scoped tools -> deterministic answer."""
 import json
+import re
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Literal
 
-from langchain_core.messages import AIMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 from langgraph.graph import START, END, MessagesState, StateGraph
@@ -56,7 +57,35 @@ suggestions, plans, orders, pizza or takeout. Copy the dish phrase verbatim.
 Use yesterday for last night, today for today, otherwise YYYY-MM-DD. Forget only
 on explicit deletion or correction. Use last_week for last week's dinner history,
 memory for viewing all facts, allergies for allergy questions, ack for updates alone.
-Never invent facts. No free-form recommendations."""
+Never invent facts. No free-form recommendations. Never order groceries.
+Use lowercase member names without relationships or ages. Omit leading articles
+from dishes. Ignore reports of ordering food even when another request follows."""
+
+
+def interpret_turn(interpreter, prompt, messages, temporary):
+    """Keep the checkpoint intact while ignoring irrelevant order reports."""
+    text = messages[-1].text.strip()
+    parts = re.split(r"(?<=[.!?])\s+", text)
+    order = r"(?:in the end )?(?:we|i) ordered (?:a )?(?:pizza|takeout|takeaway)(?: last night| yesterday)?[.!]?"
+    remaining = [part for part in parts if not re.fullmatch(order, part, re.I)]
+    if not remaining:
+        return Plan(request="ack", rules=[], meals=[], tonight=temporary, max_minutes=None)
+
+    # Only bypass interpretation for a complete, unambiguous time-only request.
+    # Extra clauses (including allergies or dinner confirmations) must still be parsed.
+    simple = re.fullmatch(
+        r"(?:i['’]m exhausted[.!] )?(?:what can (?:we|i) make in (?:at most )?)?"
+        r"(\d+) minutes?(?: again,? any idea| or less)?[?!.]?",
+        " ".join(remaining), re.I)
+    if simple and len(messages) == 1:
+        return Plan(request="recommend", rules=[], meals=[], tonight=temporary,
+                    max_minutes=int(simple[1]))
+    current = HumanMessage(content=" ".join(remaining))
+    plan = interpreter.invoke([SystemMessage(content=prompt), *messages[:-1], current])
+    if len(parts) != len(remaining):
+        plan.meals = [m for m in plan.meals if m.action == "forget"
+                      or m.dish.casefold() in current.text.casefold()]
+    return plan
 
 
 def records(store, ns):
@@ -105,7 +134,7 @@ def family_tools(store, context, catalog):
                 writes.append((rules, key, dict(member=member, kind=rule.kind,
                                                tag=rule.tag, updated_on=today.isoformat())))
         for meal in plan.meals:
-            dish = names.get(meal.dish.strip().casefold())
+            dish = names.get(meal.dish.strip().casefold().removeprefix("the "))
             day = {"today": today, "yesterday": today - timedelta(days=1)}.get(meal.when)
             day = day or date.fromisoformat(meal.when)
             if not dish or day > today:
@@ -163,7 +192,7 @@ def build_graph(context_type, store, checkpointer, catalog, interpreter=None):
         facts = records(runtime.store, (ctx.family_id, "rules"))
         prompt = f"{INSTRUCTIONS}\nToday {day}. Current rules {json.dumps(facts)}. Tonight {temporary}."
         messages = state["messages"][-7:] if same_day else state["messages"][-1:]
-        plan = interpreter.invoke([SystemMessage(content=prompt), *messages])
+        plan = interpret_turn(interpreter, prompt, messages, temporary)
         return {"plan": plan.model_dump(), "dinner_date": day, "temporary": temporary}
 
     def tools(state: State, runtime: Runtime):

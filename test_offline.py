@@ -22,8 +22,8 @@ def test_notebook():
                     meals=meals, tonight=list(tonight))
 
     model.invoke.side_effect = [
-        intent(20, [adam, tom]), intent(10, dish="Tomato Pasta"), intent(10),
-        intent(20, tonight=["vegan"]), intent(20, dish="stir-fry"),
+        intent(20, [adam, tom]), intent(10, dish="the tomato pasta"),
+        intent(20, tonight=["vegan"]), intent(20, dish="the stir-fry"),
         intent(15, [dict(adam, action="remove")]), intent(request="last_week"),
         intent(request="allergies"), intent(request="memory")]
     for cell in book.cells:
@@ -38,14 +38,44 @@ def test_notebook():
             tree.body = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))
                          or getattr(n, "module", "") in ("datetime", "dataclasses", "langchain_core.messages")]
             exec(compile(tree, "starter.py", "exec"), scope)
-        elif src.startswith(("graph =", "check_store(")):
+        elif src.startswith("graph ="):
             scope["graph"] = build_graph(scope["Context"], store, saver, load_recipes(), model)
-            if src.startswith("check_store"):
-                scope.pop("restart_required", None)
-                exec(src, scope)
-        elif not src.startswith('"""Structured'):
+        elif src.startswith(('"""Colab dinner chat', "examples =")):
             exec(src, scope)
-    assert model.invoke.call_count == 9
+    _, person, day, selector, status, transcript, message, buttons, memory = scope["chat"].children
+    send, new, show = buttons.children
+    expected = ["Tomato Pasta", "Cheese Omelette", "Cheese Omelette", "Vegetable Stir-Fry",
+                "Cheese Omelette", "Pesto Gnocchi", "2027-03-04", "don’t know"]
+    threads = set()
+    for i, answer in enumerate(expected, 1):
+        selector.value = i
+        assert message.value and not transcript.value and not memory.value
+        assert person.value == ("dan" if i == 8 else "rina")
+        send.click()
+        assert answer in transcript.value, (status.value, transcript.value)
+        assert len(store.search((person.value,))) == [2,3,3,3,4,3,3,0][i-1]
+        threads.add(status.value.split()[-1])
+        print(f"T{i} passed")
+        if i == 5:
+            scope["graph"] = build_graph(scope["Context"], store, saver, load_recipes(), model)
+    assert len(threads) == 8 and "adam" not in memory.value
+    person.value = "rina"
+    assert not transcript.value
+    message.value = "What do you know about us?"
+    send.click()
+    assert "Tomato Pasta" in transcript.value
+    thread = status.value.split()[-1]
+    model.invoke.side_effect = [intent(rules=[dict(tom, action="remove")], request="ack")]
+    message.value = "Forget Tom's mushroom dislike"
+    send.click()
+    assert thread in status.value and len(store.search(("rina",))) == 2
+    new.click()
+    assert not transcript.value
+    message.value = "I’m exhausted. We ordered pizza last night. What can we make in at most 10 minutes?"
+    send.click()
+    assert "Cheese Omelette" in transcript.value
+    day.value = scope["date"](2027, 3, 7)
+    assert not transcript.value
     for day in (7, 8):
         rows = eligible(load_recipes(), [], store_meals(store), scope["date"](2027, 3, day), 20, [])
         assert ("Tomato Pasta" in {r["name"] for r in rows}) == (day == 8)
