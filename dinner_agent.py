@@ -62,6 +62,53 @@ Use lowercase member names without relationships or ages. Omit leading articles
 from dishes. Ignore reports of ordering food even when another request follows."""
 
 
+def parse_clauses(parts, temporary):
+    """Compose explicit facts and questions. Defer the whole turn if any clause is unclear."""
+    plan = Plan(request="ack", rules=[], meals=[], tonight=list(temporary), max_minutes=None)
+    for clause in parts:
+        phrase = clause.casefold().replace("’", "'").rstrip("!?.")
+        if phrase in {"hi", "hello", "i'm exhausted"}:
+            continue
+        if re.fullmatch(
+            r"we're \w+: me, my (?:husband|wife|partner) \w+(?:, \w+ \(\d+\))*(?: and \w+ \(\d+\))?", phrase):
+            continue
+        phrase = re.sub(r"^(?:great news: )?(?:the doctor says )?", "", phrase)
+        if re.fullmatch(r"what did we (?:have|eat)(?: for dinner)? last week", phrase):
+            plan.request = "last_week"
+            continue
+        if re.fullmatch(r"do we have (?:any )?allergies(?: at home)?", phrase):
+            plan.request = "allergies"
+            continue
+        if phrase == "what do you know about us":
+            plan.request = "memory"
+            continue
+        meal = re.fullmatch(
+            r"(?:we|i) (?:made|ate|cooked) (.+?) (yesterday|last night|today)"
+            r"(?: and everyone loved it)?", phrase)
+        if meal:
+            plan.meals.append(Meal(action="ate", dish=meal[1],
+                                   when="today" if meal[2] == "today" else "yesterday"))
+            continue
+        budget = re.fullmatch(
+            r"(?:(?:what can (?:i|we) (?:make|cook|prepare)(?: tonight)? in |"
+            r"what about tonight,? |i (?:only )?have )?(?:up to |at most )?)"
+            r"(\d+) min(?:ute)?s?(?: or less| again,? any ideas?|"
+            r" today,? what can (?:i|we) (?:make|cook|prepare))?", phrase)
+        if budget:
+            plan.request = "recommend"
+            plan.max_minutes = int(budget[1])
+            continue
+        for fact in re.split(r",? and ", phrase):
+            rule = re.fullmatch(
+                r"([\w'-]+) (is no longer allergic to|is allergic to|can't stand|dislikes|hates) (\w+)", fact)
+            if not rule:
+                return None
+            plan.rules.append(Rule(member=rule[1], tag=rule[3],
+                                   kind="allergy" if "allergic" in rule[2] else "dislike",
+                                   action="remove" if "no longer" in rule[2] else "save"))
+    return plan
+
+
 def interpret_turn(interpreter, prompt, messages, temporary):
     """Keep the checkpoint intact while ignoring irrelevant order reports."""
     # Normalize copied worksheet formatting only in the parsing copy.
@@ -69,21 +116,33 @@ def interpret_turn(interpreter, prompt, messages, temporary):
     text = text.strip("“”\"‘’'«» ").strip()
     parts = re.split(r"(?<=[.!?])\s+", text)
     order = r"(?:in the end )?(?:we|i) ordered (?:a )?(?:pizza|takeout|takeaway)(?: last night| yesterday)?[.!]?"
-    remaining = [part for part in parts if not re.fullmatch(order, part, re.I)]
+    # Extract only complete guest statements. Leave negations and additional
+    # restrictions intact for interpretation rather than dropping context.
+    guest = (
+        r"(?:my|our|a) (?:sister|brother|friend|guest|cousin) "
+        r"(?:is coming|is visiting|is joining us)(?: for dinner)? tonight,? "
+        r"(?:and )?(?:she|he|they)(?:['’]s|['’]re| is| are) "
+        r"(vegan|vegetarian)[.!]?"
+    )
+    remaining, guest_diets = [], set()
+    for part in parts:
+        match = re.fullmatch(guest, part, re.I)
+        if match:
+            guest_diets.add(match[1].casefold())
+        elif not re.fullmatch(order, part, re.I):
+            remaining.append(part)
+    temporary = sorted(set(temporary) | guest_diets)
     if not remaining:
         return Plan(request="ack", rules=[], meals=[], tonight=temporary, max_minutes=None)
 
-    # Only bypass interpretation for a complete, unambiguous time-only request.
-    # Extra clauses (including allergies or dinner confirmations) must still be parsed.
-    simple = re.fullmatch(
-        r"(?:i['’]m exhausted[.!] )?(?:what can (?:we|i) make in (?:at most )?)?"
-        r"(\d+) minutes?(?: again,? any idea| or less)?[?!.]?",
-        " ".join(remaining), re.I)
-    if simple and (len(messages) == 1 or len(parts) != len(remaining)):
-        return Plan(request="recommend", rules=[], meals=[], tonight=temporary,
-                    max_minutes=int(simple[1]))
+    parsed = parse_clauses(remaining, temporary)
+    if parsed is not None:
+        return parsed
     current = HumanMessage(content=" ".join(remaining))
+    if guest_diets:
+        prompt += f"\nAdditional guest diets tonight only: {sorted(guest_diets)}."
     plan = interpreter.invoke([SystemMessage(content=prompt), *messages[:-1], current])
+    plan.tonight = sorted(set(plan.tonight) | guest_diets)
     # A dinner confirmation and a request for ideas can coexist in one turn.
     # Preserve the proposed writes and never override a request for clarification.
     question = re.search(

@@ -89,3 +89,7 @@ AssertionError: Could you clarify the restriction or dinner and date?
 ## Interactive chat revision
 
 Replace fixed test cells with a chatbot where the user chooses Dan or Rina and enters messages manually.
+
+## Full sequence revision
+
+Check T1–T8 against the supplied homework table, including the restart after T5. Verify complete replies and Store values for both dropdown and pasted messages. Explicit statements use Python parsing. The model handles other phrasing.

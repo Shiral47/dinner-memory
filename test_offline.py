@@ -1,4 +1,4 @@
-"""Exercise notebook tests with real LangGraph and scripted intent, without credentials."""
+"""Exercise notebook tests with real LangGraph and real message parsing, without credentials."""
 import ast
 from unittest.mock import Mock
 import nbformat
@@ -7,13 +7,12 @@ from langgraph.checkpoint.memory import InMemorySaver
 from dinner_agent import Plan, build_graph, eligible, load_recipes
 
 
-def test_notebook():
+def run_sequence(wrapped):
     book = nbformat.read("whats_for_dinner.ipynb", as_version=4)
     nbformat.validate(book)
     store, saver = InMemoryStore(), InMemorySaver()
     scope = dict(store=store)
     model = Mock()
-    adam = dict(action="save", member="Adam", kind="allergy", tag="nuts")
     tom = dict(action="save", member="Tom", kind="dislike", tag="mushrooms")
 
     def intent(minutes=None, rules=(), dish=None, tonight=(), request="recommend"):
@@ -21,12 +20,7 @@ def test_notebook():
         return Plan(request=request, max_minutes=minutes, rules=list(rules),
                     meals=meals, tonight=list(tonight))
 
-    model.invoke.side_effect = [
-        intent(20, [adam, tom]), intent(dish="the tomato pasta", request="ack"),
-        intent(dish="the tomato pasta", request="ack"),
-        intent(20, tonight=["vegan"]), intent(20, dish="the stir-fry"),
-        intent(15, [dict(adam, action="remove")]), intent(request="last_week"),
-        intent(request="allergies"), intent(request="memory")]
+    model.invoke.side_effect = AssertionError("Unexpected model call for an explicit prompt")
     for cell in book.cells:
         if cell.cell_type != "code":
             continue
@@ -45,15 +39,42 @@ def test_notebook():
             exec(src, scope)
     _, person, day, selector, status, transcript, message, buttons, memory = scope["chat"].children
     send, new, show = buttons.children
-    expected = ["Tomato Pasta", "Cheese Omelette", "Cheese Omelette", "Vegetable Stir-Fry",
-                "Cheese Omelette", "Pesto Gnocchi", "2027-03-04", "don’t know"]
+    omelette = "Cheese Omelette (10 min)"
+    stir = "Vegetable Stir-Fry (20 min)"
+    expected = [f"Tomato Pasta (20 min), {stir}, {omelette}", omelette, omelette, stir,
+                omelette, f"Pesto Gnocchi (15 min), {omelette}",
+                "2027-03-01 — Tomato Pasta\n2027-03-04 — Vegetable Stir-Fry",
+                "I don’t know your household allergies yet."]
+    facts = {}
+    for member, kind, tag in [("adam", "allergy", "nuts"), ("tom", "dislike", "mushrooms")]:
+        facts["rules", f"{member}:{kind}:{tag}"] = dict(
+            member=member, kind=kind, tag=tag, updated_on="2027-03-01")
     threads = set()
     for i, answer in enumerate(expected, 1):
         selector.value = i
         assert message.value and not transcript.value and not memory.value
         assert person.value == ("dan" if i == 8 else "rina")
+        assert day.value.isoformat() == f"2027-03-{[1,2,3,4,5,8,8,8][i-1]:02d}"
+        if i == 4:
+            before = {r.key: r.value for r in store.search(("rina",))}
+        if wrapped:
+            message.value = "“" + message.value.replace(" ", "\n", 4) + "”"
         send.click()
-        assert answer in transcript.value, (status.value, transcript.value)
+        if i == 4:
+            assert transcript.value.endswith("Vegetable Stir-Fry (20 min)</div>"), transcript.value
+            assert {r.key: r.value for r in store.search(("rina",))} == before
+            thread = status.value.split()[-1]
+            state = scope["graph"].get_state({"configurable": {"thread_id": thread}})
+            assert state.values["temporary"] == ["vegan"]
+            print("T4 passed with unchanged Store")
+        assert transcript.value.endswith(f"<br>{answer}</div>"), (status.value, transcript.value)
+        if i in (2, 5):
+            eaten, dish = ("2027-03-01", "Tomato Pasta") if i == 2 else ("2027-03-04", "Vegetable Stir-Fry")
+            facts["meals", f"{eaten}:{dish}"] = dict(dish=dish, eaten_on=eaten)
+        if i == 6:
+            del facts["rules", "adam:allergy:nuts"]
+        assert {(x.namespace[1], x.key): x.value for x in store.search(("rina",))} == facts
+        model.invoke.assert_not_called()
         assert len(store.search((person.value,))) == [2,3,3,3,4,3,3,0][i-1]
         if i == 2:
             new.click()
@@ -61,7 +82,7 @@ def test_notebook():
             send.click()
             assert transcript.value.endswith("Cheese Omelette (10 min)</div>")
             assert store_meals(store) == [{"dish": "Tomato Pasta", "eaten_on": "2027-03-01"}]
-            print("T2 incomplete quote and update-only plan passed")
+            print("T2 incomplete quote and repeated confirmation passed")
         if i == 3:
             before = {r.key: r.value for r in store.search(("rina",))}
             original = "“I'm exhausted. In the end we ordered pizza last night. 10 minutes again, any idea?”"
@@ -102,6 +123,11 @@ def test_notebook():
 
 def store_meals(store):
     return [item.value for item in store.search(("rina", "meals"))]
+
+
+def test_notebook():
+    for wrapped in (False, True):
+        run_sequence(wrapped)
 
 
 if __name__ == "__main__":

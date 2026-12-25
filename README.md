@@ -75,7 +75,7 @@ Each prompt opens a new UUID thread. Send calls ask and show_store. Compare the 
 | T7 | 8 | rina | Previous Monday–Sunday contains March 1 pasta and March 4 stir-fry. |
 | T8 | 8 | dan | No known allergies or Rina data. Capture the Supabase Store screenshot. |
 
-For local verification install the notebook dependencies plus nbformat and ipywidgets. Run `python build_notebook.py` then `python test_offline.py`. This checks the graph and filters with scripted plans. Live model interpretation and database persistence require the Colab run.
+For local verification install the notebook dependencies plus nbformat and ipywidgets. Run `python build_notebook.py` then `python test_offline.py`. This checks the graph and filters with the original messages and quoted multiline copies. Live model interpretation and database persistence require the Colab run.
 
 **Optional bonus** — In a new Rina thread ask “What do you know about us?” Compare the response with `show_store("rina")`. Request deletion of the mushroom dislike, then inspect both families. Only the targeted rule should disappear. Store deletion leaves historic checkpoints intact.
 

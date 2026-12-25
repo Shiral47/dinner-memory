@@ -39,3 +39,7 @@ Fatigue expires with the evening. A visiting sister’s vegan diet applies only 
 ## Rejected alternative
 
 Random keys for each rule statement would leave an old nut restriction alongside its retraction. A filter scanning all rules could still block nuts. One stable key per member, reason and tag makes removal precise without losing an independent dislike. Never accept a family namespace from model arguments.
+
+## Interpretation update after the live tests
+
+A single model decision sometimes saved a meal but missed a simultaneous question. Python now composes explicit meal reports, rule changes, time limits and history questions before dispatching the tools. Unrecognized phrasing uses the structured model fallback. The parser receives no test ID. Only the catalog filter selects dishes. This leaves the two Store schemas unchanged.

@@ -35,7 +35,7 @@ cell("%%writefile recipes.json\n" + read("recipes.json"))
 md("### Supabase and helpers · starter.py\nEach ask supplies the family and date. Use unique threads across families.")
 cell(read("starter.py"))
 md("""### Agent · dinner_agent.py
-The chatbot interprets intent, dates, guest scope and confirmations. Python validates actions,
+Python parses explicit dinner requests and facts. Unrecognized phrasing goes to the model for structured interpretation. Python validates actions,
 writes member-specific rules and dated meals, then filters the catalog before rendering.
 The Store uses (family_id, rules) and (family_id, meals).""")
 cell(read("dinner_agent.py"))
